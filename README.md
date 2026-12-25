@@ -14,6 +14,8 @@ The check is `admin_hub_me()` on the server, not this page.
 | Ban or unban another admin | yes | no | no |
 | Posts and reels: remove (with reason, appealable) | yes | yes | yes, not staff content |
 | Reports, appeals | yes | yes | yes |
+| Aurora AI checks: remove, keep up, put back, keep removed | yes | yes | yes, not staff content or child-safety items |
+| Aurora AI checks settings (on/off, automatic removal, videos a day) | yes | yes | no |
 | Deduct Aura, founding creator, blue tick requests | yes | yes | no |
 | Add or remove minor admins | yes | no | no |
 | XORA, Aurora AI plans and credits, Prime Store reviews | yes | yes | no |
@@ -27,6 +29,14 @@ The check is `admin_hub_me()` on the server, not this page.
 - Actions are logged in `admin_hub_log` and `security_audit_log` (PIXEL in `pixel.moderation_actions`).
 - The session is kept for the browser tab only.
 - Google sign-in returns through Aurora Empire's sign-in page (`/ai/signin/?return=admin`), which hands the session to this one fixed address.
+
+## Aurora AI checks
+Every new post, reel, story and comment on Primegram X, XORA and PIXEL is queued in `ai_mod_items` and checked by the
+`aurora-moderate` edge function (AURORA-EMPIRE `backend/functions/aurora-moderate`): OpenAI's free moderation model for words and
+photos, Gemini Flash for videos. Clear breaks come down at once (a copy is kept so the owner can appeal and an admin can put it back),
+unsure ones stay up and wait on the "Aurora AI checks" page, and if the AI can't answer the item waits there too. Possible child abuse
+always comes down, is never shown here, and only full admins can act on it. Three removals an admin confirms within 90 days suspend
+the account for 7 days. Database side: `supabase/migrations/20261225120000_aurora_ai_moderation.sql`.
 
 ## Files
 - `index.html`, `app.js`, `styles.css`: the whole app, no build step.
