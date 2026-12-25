@@ -140,6 +140,7 @@
     { group: 'Everywhere', items: [
       { id: 'overview', label: 'Overview', show: () => true, view: viewOverview },
       { id: 'people', label: 'People', show: () => true, view: viewPeople },
+      { id: 'aimod', label: 'Aurora AI checks', show: () => true, view: viewAiMod, count: o => o.ai_mod && (Number(o.ai_mod.waiting || 0) + Number(o.ai_mod.appeals || 0) + Number(o.ai_mod.urgent || 0)) },
       { id: 'activity', label: 'Admin activity', show: () => true, view: viewActivity },
     ] },
     { group: 'Primegram X', items: [
@@ -167,8 +168,11 @@
     drawNav();
     window.onhashchange = () => { document.getElementById('nav')?.classList.remove('open'); drawNav(); draw(); };
     draw();
-    rpc('admin_hub_overview').then(o => { overview = o; drawNav(); }).catch(() => {});
+    rpc('admin_hub_overview').then(o => { overview = Object.assign(o, overview && overview.ai_mod ? { ai_mod: overview.ai_mod } : {}); drawNav(); }).catch(() => {});
+    refreshAiCount();
   }
+  // The Aurora AI checks count lives beside the overview numbers, so the menu shows what waits for a person.
+  const refreshAiCount = () => rpc('admin_hub_ai_stats').then(a => { overview = Object.assign(overview || {}, { ai_mod: a }); drawNav(); }).catch(() => {});
   function drawNav() {
     const nav = document.getElementById('nav'); if (!nav) return;
     const here = route();
@@ -201,7 +205,7 @@
 
   // ---------- Overview ----------
   async function viewOverview(el) {
-    const o = overview = await rpc('admin_hub_overview'); drawNav();
+    const o = overview = Object.assign(await rpc('admin_hub_overview'), overview && overview.ai_mod ? { ai_mod: overview.ai_mod } : {}); drawNav();
     const p = o.primegram;
     const parts = [
       h('div', { class: 'card' }, h('h2', {}, 'Primegram X'), tiles([
@@ -312,6 +316,87 @@
         h('div', { class: 'line' }, role, h('button', { onclick: e => act(e.target, () => rpc('set_team_role', { _user_id: u.user_id, _role: role.value || null }, 'pixel'), 'PIXEL team updated.').then(x => x && done()) }, 'Save'))));
     }
     const close = sheet(who(u), ...sections);
+  }
+
+  // ---------- Aurora AI checks (Primegram X, XORA, PIXEL) ----------
+  const APP_NAME = { primegram: 'Primegram X', xora: 'XORA', pixel: 'PIXEL' };
+  const usd = n => '$' + Number(n || 0).toFixed(Number(n || 0) < 1 ? 3 : 2);
+  async function viewAiMod(el) {
+    const st = await rpc('admin_hub_ai_stats');
+    overview = Object.assign(overview || {}, { ai_mod: st }); drawNav();
+    const set = st.settings || {};
+    const show = h('select', { 'aria-label': 'Show' }, [['review', 'Waiting for a person'], ['appeals', 'Appeals'], ['urgent', 'Child safety'], ['removed', 'Removed by Aurora AI'], ['done', 'Decided'], ['all', 'Everything checked']]
+      .map(([v, t]) => h('option', { value: v }, t)));
+    const app = h('select', { 'aria-label': 'App' }, [['', 'All apps'], ['primegram', 'Primegram X'], ['xora', 'XORA'], ['pixel', 'PIXEL']].map(([v, t]) => h('option', { value: v }, t)));
+    const list = h('div', { class: 'list' });
+    let offset = 0;
+    const more = h('button', { onclick: () => load(true) }, 'Show more');
+    const load = async (append) => {
+      if (!append) { offset = 0; list.replaceChildren(loading()); }
+      try {
+        const rows = await rpc('admin_hub_ai_queue', { _view: show.value, _app: app.value || null, _limit: 40, _offset: offset });
+        if (!append) list.replaceChildren();
+        if (!rows.length && !offset) list.append(h('p', { class: 'empty' }, show.value === 'review' ? 'Nothing is waiting. Aurora AI is handling it.' : 'Nothing here.'));
+        rows.forEach(r => list.append(aiModRow(r, () => { load(); refreshAiCount(); })));
+        offset += rows.length; more.hidden = rows.length < 40;
+      } catch (e) { list.replaceChildren(failed(e, () => load())); }
+    };
+    show.onchange = () => load(); app.onchange = () => load();
+    const parts = [
+      tiles([['Waiting for a person', num(st.waiting)], ['Appeals', num(st.appeals)], ['Child safety', num(st.urgent)], ['Checked today', num(st.checked_24h)],
+        ['Removed today', num(st.removed_24h)], ['Sent to a person today', num(st.review_24h)], ['Videos watched today', `${num(st.videos_today)} of ${num(set.video_daily_limit)}`],
+        ['AI cost today', usd(st.cost_today_usd)], ['AI cost, 30 days', usd(st.cost_30d_usd)]]),
+    ];
+    if (!set.enabled) parts.push(h('div', { class: 'card' }, h('p', { class: 'err' }, 'Aurora AI checks are switched off. New posts are not being checked.')));
+    else if (!set.auto_remove) parts.push(h('div', { class: 'card' }, h('p', { class: 'note' }, 'Automatic removal is off: everything Aurora AI flags waits here for a person, except possible child abuse, which always comes down.')));
+    if (full()) {
+      const on = h('input', { type: 'checkbox', checked: !!set.enabled, style: 'width:auto' });
+      const auto = h('input', { type: 'checkbox', checked: !!set.auto_remove, style: 'width:auto' });
+      const lim = h('input', { type: 'number', min: '0', max: '5000', value: String(set.video_daily_limit ?? 300), style: 'width:110px' });
+      parts.push(h('div', { class: 'card' }, h('h2', {}, 'Settings'),
+        h('div', { class: 'bar' }, h('label', {}, on, ' Check new posts, reels, stories and comments'), h('label', {}, auto, ' Take down clear breaks at once')),
+        h('div', { class: 'bar' }, h('label', {}, 'Videos to watch each day '), lim,
+          h('button', { class: 'primary', onclick: e => act(e.target, () => rpc('admin_hub_ai_settings', { _enabled: on.checked, _auto_remove: auto.checked, _video_daily_limit: Math.floor(Number(lim.value)) }), 'Saved.').then(x => x && draw()) }, 'Save')),
+        h('p', { class: 'note' }, 'Words and photos are checked by OpenAI’s moderation model, which is free. Videos are watched by Gemini Flash, about $0.001 to $0.01 each; past the daily number only the cover picture is checked. Three removals an admin confirms within 90 days suspend the account for 7 days (never staff).')));
+    }
+    page(el, 'Aurora AI checks', 'Aurora AI checks every new post, reel, story and comment on Primegram X, XORA and PIXEL. Clear breaks come down at once and the owner can appeal; unsure ones stay up and wait here.',
+      ...parts, h('div', { class: 'bar' }, show, app), list, more);
+    load();
+  }
+  function aiModRow(r, reload) {
+    const media = Array.isArray(r.media) ? r.media : [];
+    const pic = media.map(m => safeImg(m.type === 'image' ? m.url : m.thumb)).find(Boolean);
+    const scores = Object.entries(r.scores || {}).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => `${k} ${Math.round(v * 100)}%`).join(', ');
+    const label = `${APP_NAME[r.app] || r.app} ${r.kind}`;
+    const status = { review: ['warn', 'waiting'], removed: ['bad', 'removed'], confirmed: ['bad', 'removal confirmed'], kept: ['admin', 'kept up'], restored: ['admin', 'put back'], clear: ['', 'fine'] }[r.status] || ['', r.status];
+    const decide = (action, btn, q, okText, needNote) => {
+      let note = null;
+      if (needNote !== undefined) { note = window.prompt(needNote, ''); if (note == null) return; }
+      else if (q && !ask(q)) return;
+      act(btn, () => rpc('admin_hub_ai_decide', { _id: r.id, _action: action, _note: note && note.trim() ? note.trim() : null }), okText).then(x => x && reload());
+    };
+    const acts = [];
+    if (r.status === 'review') {
+      acts.push(h('button', { class: 'danger', onclick: e => decide('remove', e.target, null, 'Removed. They were told and can appeal.', 'Remove it? Give the reason they will see (or leave empty to use Aurora AI’s):') }, 'Remove'));
+      acts.push(h('button', { class: 'good', onclick: e => decide('keep', e.target, 'Keep this up? Aurora AI won’t flag it again unless it is edited.', 'Kept up.') }, 'Keep up'));
+    } else if (r.status === 'removed') {
+      acts.push(h('button', { class: 'good', onclick: e => decide('restore', e.target, null, 'Put back. They were told.', r.appeal ? 'Put it back? Reply to their appeal (optional):' : 'Put it back? Note (optional):') }, 'Put back'));
+      acts.push(h('button', { class: 'danger', onclick: e => decide('confirm', e.target, null, 'Removal confirmed. It counts as a strike.', r.appeal ? 'Keep it removed? Reply to their appeal (optional):' : 'Keep it removed? This counts as a strike. Note (optional):') }, 'Keep removed'));
+    }
+    const open = media.filter(m => safeImg(m.url)).slice(0, 4).map((m, i) => h('a', { href: m.url, target: '_blank', rel: 'noopener noreferrer' }, m.type === 'video' ? `Video ${i + 1}` : `Photo ${i + 1}`));
+    return h('div', { class: 'row' },
+      r.urgent ? h('span', { class: 'thumb' }) : pic ? h('img', { class: 'thumb', src: pic, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }) : h('span', { class: 'thumb' }),
+      h('div', { class: 'grow' },
+        h('div', { class: 'title' }, (r.username ? '@' + r.username : r.display_name || 'Account') + ' · ' + label,
+          h('span', { class: 'tag ' + status[0] }, status[1]), r.urgent ? h('span', { class: 'tag bad' }, 'child safety') : null,
+          Number(r.strikes) > 0 ? h('span', { class: 'tag warn' }, `${r.strikes} strike${Number(r.strikes) === 1 ? '' : 's'}`) : null),
+        h('div', { class: 'sub' }, (r.reason || 'No reason') + ' · ' + when(r.checked_at || r.created_at) + (scores ? ' · ' + scores : '')),
+        r.urgent ? h('div', { class: 'sub err' }, 'Hidden because it may involve a child. Don’t open, download or share it. If it is abuse, report it to the police; only full admins can act on it.') : null,
+        r.excerpt ? h('div', { class: 'sub' }, '“' + r.excerpt + '”') : null,
+        r.appeal ? h('div', { class: 'sub' }, h('b', {}, 'Appeal: '), '“' + r.appeal + '”') : null,
+        r.review_note ? h('div', { class: 'sub' }, 'Admin note: ' + r.review_note) : null,
+        !r.urgent && open.length ? h('div', { class: 'sub' }, ...open.flatMap((a, i) => i ? [' · ', a] : [a])) : null),
+      acts.length ? h('div', { class: 'acts' }, ...acts) : null);
   }
 
   // ---------- Admin activity ----------
