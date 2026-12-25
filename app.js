@@ -516,11 +516,8 @@
         h('div', { class: 'grow' }, h('div', { class: 'title' }, r.reason || 'Report'), h('div', { class: 'sub' }, when(r.created_at)),
           byId[r.post_id] ? h('div', { class: 'sub' }, '“' + String(byId[r.post_id].content || '').slice(0, 300) + '”') : h('div', { class: 'sub' }, 'The post is gone.')),
         h('div', { class: 'acts' },
-          byId[r.post_id] ? h('button', { class: 'danger', onclick: e => ask('Delete this XORA post?') && act(e.target, async () => {
-            const { error: e1 } = await sb.from('xora_posts').delete().eq('id', r.post_id); if (e1) throw e1;
-            await sb.from('xora_reports').update({ status: 'resolved' }).eq('id', r.id);
-          }, 'Post deleted.').then(x => x && loadReports()) }, 'Delete post') : null,
-          h('button', { onclick: e => act(e.target, async () => { const { error: e2 } = await sb.from('xora_reports').update({ status: 'dismissed' }).eq('id', r.id); if (e2) throw e2; }, 'Dismissed.').then(x => x && loadReports()) }, 'Dismiss'))))
+          byId[r.post_id] ? h('button', { class: 'danger', onclick: e => ask('Delete this XORA post? Its reports go with it.') && act(e.target, () => rpc('admin_hub_xora_report', { _id: r.id, _status: 'actioned', _delete_post: true }), 'Post deleted.').then(x => x && loadReports()) }, 'Delete post') : null,
+          h('button', { onclick: e => act(e.target, () => rpc('admin_hub_xora_report', { _id: r.id, _status: 'dismissed', _delete_post: false }), 'Dismissed.').then(x => x && loadReports()) }, 'Dismiss'))))
         : [h('p', { class: 'empty' }, 'No open XORA reports.')]));
     };
     const loadPeople = async () => {
