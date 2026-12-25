@@ -1,0 +1,34 @@
+# Aurora Admin
+
+One admin app for Primegram X, PIXEL, XORA, Aurora AI, the Prime Store and the rest of AURORA EMPIRE.
+Live at https://omerijavan-sys.github.io/admin/
+
+## Who can sign in
+Only Primegram accounts with the `admin` role (full admins; the main admin is the official Primegram account)
+or the `moderator` role (minor admins) in `public.user_roles`. Everyone else is signed out at once.
+The check is `admin_hub_me()` on the server, not this page.
+
+| | Main admin | Full admin | Minor admin |
+|---|---|---|---|
+| People: blue tick, ban and unban (not staff) | yes | yes | yes |
+| Ban or unban another admin | yes | no | no |
+| Posts and reels: remove (with reason, appealable) | yes | yes | yes, not staff content |
+| Reports, appeals | yes | yes | yes |
+| Deduct Aura, founding creator, blue tick requests | yes | yes | no |
+| Add or remove minor admins | yes | no | no |
+| XORA, Aurora AI plans and credits, Prime Store reviews | yes | yes | no |
+| PIXEL | by PIXEL team role (owner, admin, moderator) | | |
+
+## How it stays safe on a public site
+- The site holds only the Supabase address and the publishable key, which are public by design. No service key, no secrets.
+- Every read and action is a database function or row rule that checks the caller's role itself
+  (`admin_hub_*` in `supabase/migrations`, plus the apps' own `admin_*`, `ai_admin_*`, `xora_admin_*`, `store_*`, `review_verification`, `decide_appeal`, `remove_content` and PIXEL's `team_*`).
+  Hiding a button is never the only guard.
+- Actions are logged in `admin_hub_log` and `security_audit_log` (PIXEL in `pixel.moderation_actions`).
+- The session is kept for the browser tab only.
+- Google sign-in returns through Aurora Empire's sign-in page (`/ai/signin/?return=admin`), which hands the session to this one fixed address.
+
+## Files
+- `index.html`, `app.js`, `styles.css`: the whole app, no build step.
+- `vendor/supabase.js`: supabase-js 2.121.0 (MIT, see `vendor/supabase-LICENSE`).
+- `supabase/migrations/`: the database changes this app added (already applied to the live project).
