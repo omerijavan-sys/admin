@@ -19,6 +19,7 @@ The check is `admin_hub_me()` on the server, not this page.
 | Deduct Aura, founding creator, blue tick requests | yes | yes | no |
 | Add or remove minor admins | yes | no | no |
 | XORA, Aurora AI plans and credits, Prime Store reviews | yes | yes | no |
+| Aurora Events organisers: approve, turn down, suspend | yes | yes | no |
 | PIXEL | by PIXEL team role (owner, admin, moderator) | | |
 
 ## How it stays safe on a public site
@@ -42,3 +43,9 @@ the account for 7 days. Database side: `supabase/migrations/20261225120000_auror
 - `index.html`, `app.js`, `styles.css`: the whole app, no build step.
 - `vendor/supabase.js`: supabase-js 2.121.0 (MIT, see `vendor/supabase-LICENSE`).
 - `supabase/migrations/`: the database changes this app added (already applied to the live project).
+
+## Aurora Events organisers
+Only organisers approved here (and Primegram admins) can create or publish events on Aurora Events. Blue-tick and official
+accounts are approved the moment they apply. Suspending an organiser takes their unsold upcoming events off sale; tickets
+already sold stay valid. Database side: `ev_organizers` and `ev_admin_*` in the aurora-events repo
+(`supabase/aurora-events-organizers.sql`).

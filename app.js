@@ -155,6 +155,7 @@
       { id: 'xora', label: 'XORA', show: full, view: viewXora, count: o => o.xora.open_reports },
       { id: 'ai', label: 'Aurora AI', show: full, view: viewAI },
       { id: 'store', label: 'Prime Store', show: full, view: viewStore, count: o => o.store && (o.store.pending_apps + o.store.pending_developers) },
+      { id: 'events', label: 'Aurora Events', show: full, view: viewEvents, count: o => o.events && o.events.pending },
       { id: 'more', label: 'Other apps', show: () => true, view: viewMore },
     ] },
   ];
@@ -170,7 +171,10 @@
     draw();
     rpc('admin_hub_overview').then(o => { overview = Object.assign(o, overview && overview.ai_mod ? { ai_mod: overview.ai_mod } : {}); drawNav(); }).catch(() => {});
     refreshAiCount();
+    if (full()) refreshEventsCount();
   }
+  // Organisers waiting for a check on Aurora Events.
+  const refreshEventsCount = () => rpc('ev_admin_organizer_counts').then(c => { overview = Object.assign(overview || {}, { events: c }); drawNav(); }).catch(() => {});
   // The Aurora AI checks count lives beside the overview numbers, so the menu shows what waits for a person.
   const refreshAiCount = () => rpc('admin_hub_ai_stats').then(a => { overview = Object.assign(overview || {}, { ai_mod: a }); drawNav(); }).catch(() => {});
   function drawNav() {
@@ -701,6 +705,51 @@
           d.status !== 'approved' ? h('button', { class: 'good', onclick: e => review('store_developer_review', { p_user: d.user_id, p_seen: d.updated_at }, 'approved', d.developer_name, e.target) }, 'Approve') : null,
           d.status !== 'rejected' ? h('button', { class: 'danger', onclick: e => review('store_developer_review', { p_user: d.user_id, p_seen: d.updated_at }, 'rejected', d.developer_name, e.target) }, 'Turn down') : null))))
         : h('p', { class: 'empty' }, 'No developers yet.')));
+  }
+
+  // ---------- Aurora Events: who may sell tickets ----------
+  async function viewEvents(el) {
+    const counts = await rpc('ev_admin_organizer_counts');
+    let status = 'pending';
+    const list = h('div', { class: 'list' });
+    const tabs = h('div', { class: 'bar' });
+    const drawTabs = () => tabs.replaceChildren(...[['pending', 'Waiting'], ['approved', 'Approved'], ['rejected', 'Turned down'], ['suspended', 'Suspended'], ['all', 'All']].map(([k, l]) =>
+      h('button', { class: status === k ? 'good' : '', onclick: () => { status = k; drawTabs(); load(); } }, l + (counts[k] != null ? ` (${num(counts[k])})` : ''))));
+    const decide = (o, to, btn) => {
+      const msg = to === 'approved' ? `Approve ${o.name}? They can sell tickets on Aurora Events at once.`
+        : to === 'rejected' ? `Why are you turning down ${o.name}? They see this.` : `Why are you suspending ${o.name}? Their unsold events come off sale. They see this.`;
+      let note = null;
+      if (to === 'approved') { if (!ask(msg)) return; }
+      else { note = window.prompt(msg, ''); if (note == null) return; if (note.trim().length < 3) { toast('Give them a reason.', true); return; } }
+      act(btn, () => rpc('ev_admin_review_organizer', { p_user: o.user_id, p_status: to, p_note: note, p_seen: o.updated_at }),
+        { approved: 'Approved.', rejected: 'Turned down.', suspended: 'Suspended.' }[to]).then(x => { if (x) { refreshEventsCount(); draw(); } });
+    };
+    const row = o => h('div', { class: 'row' }, avatar(o.avatar_url, o.name),
+      h('div', { class: 'grow' },
+        h('div', { class: 'title' }, o.name, o.blue_tick ? h('span', { class: 'tag blue' }, 'blue tick') : null, o.banned ? h('span', { class: 'tag bad' }, 'banned') : null,
+          h('span', { class: 'tag ' + (o.status === 'pending' ? 'warn' : o.status === 'approved' ? 'admin' : 'bad') }, o.status)),
+        h('div', { class: 'sub' }, [o.username ? '@' + o.username : null, o.phone, o.city, 'sent ' + when(o.updated_at)].filter(Boolean).join(' · ')),
+        h('div', { class: 'sub' }, o.about),
+        safeImg(o.link) ? h('div', { class: 'sub' }, h('a', { href: o.link, target: '_blank', rel: 'noopener noreferrer nofollow' }, o.link)) : null,
+        h('div', { class: 'sub' }, `${num(o.events)} events · ${num(o.tickets_sold)} tickets sold`),
+        o.review_note ? h('div', { class: 'sub' }, 'Note: ' + o.review_note) : null),
+      h('div', { class: 'acts' },
+        o.status !== 'approved' && o.status !== 'suspended' ? h('button', { class: 'good', onclick: e => decide(o, 'approved', e.target) }, 'Approve') : null,
+        o.status === 'pending' ? h('button', { class: 'danger', onclick: e => decide(o, 'rejected', e.target) }, 'Turn down') : null,
+        o.status === 'approved' ? h('button', { class: 'danger', onclick: e => decide(o, 'suspended', e.target) }, 'Suspend') : null,
+        o.status === 'suspended' ? h('button', { class: 'good', onclick: e => decide(o, 'approved', e.target) }, 'Lift suspension') : null));
+    const load = async () => {
+      list.replaceChildren(loading());
+      try {
+        const rows = await rpc('ev_admin_organizers', { p_status: status });
+        list.replaceChildren(...(rows.length ? rows.map(row) : [h('p', { class: 'empty' }, status === 'pending' ? 'Nobody is waiting.' : 'Nobody here.')]));
+      } catch (e) { list.replaceChildren(failed(e, load)); }
+    };
+    drawTabs();
+    page(el, 'Aurora Events organisers', 'Only approved organisers and Primegram admins can sell tickets on Aurora Events. Blue-tick accounts are approved as soon as they apply. Check the link and the phone before you approve, because organisers receive ticket money.',
+      tiles([['Waiting', num(counts.pending)], ['Approved', num(counts.approved)], ['Turned down', num(counts.rejected)], ['Suspended', num(counts.suspended)]]),
+      h('div', { class: 'card' }, tabs, list));
+    load();
   }
 
   // ---------- Everything else ----------
