@@ -3,6 +3,8 @@
 // role-checked database functions or row rules, so what this page shows or hides is never the only guard.
 (() => {
   'use strict';
+  // Aurora Admin's address is admin.auroraprime.co.ke. The old GitHub Pages address sends people there.
+  if (location.hostname === 'omerijavan-sys.github.io') { location.replace('https://admin.auroraprime.co.ke/' + location.hash); return; }
   const URL_ = 'https://nrtvvddlnreqskzqksss.supabase.co';
   const KEY = 'sb_publishable_162c4qCCxAvlUjAXeczauw_ir2m2XwI'; // public by design
   // Google may only return to Aurora Empire's sign-in page, which hands the session back here.
