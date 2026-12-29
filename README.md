@@ -1,7 +1,7 @@
 # Aurora Admin
 
 One admin app for Primegram X, PIXEL, XORA, Aurora AI, the Prime Store and the rest of AURORA EMPIRE.
-Live at https://omerijavan-sys.github.io/admin/
+Live at https://admin.auroraprime.co.ke/ (served from GitHub Pages through the aurora-empire Vercel project)
 
 ## Who can sign in
 Only Primegram accounts with the `admin` role (full admins; the main admin is the official Primegram account)
@@ -21,6 +21,9 @@ The check is `admin_hub_me()` on the server, not this page.
 | XORA, Aurora AI plans and credits, Prime Store reviews | yes | yes | no |
 | Aurora Events organisers: approve, turn down, suspend | yes | yes | no |
 | PIXEL | by PIXEL team role (owner, admin, moderator) | | |
+
+## Entry code
+Before the sign-in page, everyone is asked for an entry code. Only the main admin sets or changes it (Entry code page). The database keeps only a bcrypt hash, checks it in `admin_hub_gate_enter` (5 wrong tries per address or 30 in all per 15 minutes), and gives a 12-hour pass that the page sends as the `x-admin-gate` header. Aurora Admin's `admin_hub_*` functions refuse without a valid pass once a code is set. Until a code is set the screen is skipped.
 
 ## How it stays safe on a public site
 - The site holds only the Supabase address and the publishable key, which are public by design. No service key, no secrets.
