@@ -9,9 +9,24 @@
   const GOOGLE = 'https://auroraprime.co.ke/ai/signin/?return=admin&go=google';
   const HANDOFF = '#hub-session=';
 
+  // Entry code pass: given by the server after a right entry code, kept for this tab only, sent with every
+  // database call as x-admin-gate. The server refuses Aurora Admin's functions without a valid one once a code is set.
+  const GATE = 'aurora-admin-gate';
+  const gatePass = () => { try { const g = JSON.parse(sessionStorage.getItem(GATE)); return g && typeof g.pass === 'string' && Date.parse(g.expires_at) > Date.now() ? g.pass : ''; } catch { return ''; } };
+  const keepPass = g => { try { g ? sessionStorage.setItem(GATE, JSON.stringify({ pass: g.pass, expires_at: g.expires_at })) : sessionStorage.removeItem(GATE); } catch { /* private browsing */ } };
+  const gatedFetch = (input, init = {}) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (url.startsWith(URL_ + '/rest/v1/')) {
+      const headers = new Headers(init.headers || (typeof input === 'string' ? undefined : input.headers));
+      headers.set('x-admin-gate', gatePass() || 'none');
+      init = { ...init, headers };
+    }
+    return fetch(input, init);
+  };
   const sb = window.supabase.createClient(URL_, KEY, {
     // Kept for this tab only: closing the tab signs you out, so an admin session never lingers on a shared computer.
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'aurora-admin-auth', storage: window.sessionStorage },
+    global: { fetch: gatedFetch },
   });
   const pixel = () => sb.schema('pixel');
 
@@ -45,6 +60,7 @@
   // One call shape for every database function: throws a readable error.
   const rpc = async (fn, args, schema) => {
     const { data, error } = await (schema === 'pixel' ? pixel() : sb).rpc(fn, args || {});
+    if (error && error.message === 'ENTRY_CODE_NEEDED') { keepPass(null); entryPage('Enter the entry code again.'); throw new Error('Enter the entry code again.'); }
     if (error) throw new Error(error.message || 'Refused');
     return data;
   };
@@ -121,7 +137,36 @@
     return true;
   };
 
-  const signOut = async () => { await sb.auth.signOut(); me = null; signInPage(); };
+  const signOut = async () => { me = null; keepPass(null); const { error } = await sb.auth.signOut(); if (error) boot(); };
+
+  // ---------- entry code (before sign-in) ----------
+  function entryPage(problem) {
+    const msg = h('p', { class: 'msg' + (problem ? ' bad' : ''), role: 'status' }, problem || '');
+    const code = h('input', { type: 'password', placeholder: 'Entry code', autocomplete: 'off', required: true, maxlength: '64', 'aria-label': 'Entry code' });
+    const go = h('button', { class: 'primary', type: 'submit' }, 'Continue');
+    $app.replaceChildren(h('main', { class: 'signin' },
+      h('img', { src: 'icon.svg', alt: '', width: '56', height: '56' }),
+      h('h1', {}, 'Aurora Admin'),
+      h('p', {}, 'Enter the entry code to continue.'),
+      h('form', { onsubmit: async (e) => {
+        e.preventDefault(); go.disabled = true; msg.className = 'msg'; msg.textContent = 'Checking…';
+        try {
+          const r = await rpc('admin_hub_gate_enter', { _code: code.value });
+          if (!r || !r.ok) { msg.className = 'msg bad'; msg.textContent = (r && r.error) || 'That entry code isn’t right.'; code.value = ''; return; }
+          if (r.pass) keepPass(r);
+          start();
+        } catch (err) { msg.className = 'msg bad'; msg.textContent = errText(err); }
+        finally { go.disabled = false; }
+      } }, code, go), msg));
+    setTimeout(() => code.focus(), 0);
+  }
+  async function boot() {
+    let g;
+    try { g = await rpc('admin_hub_gate_status'); }
+    catch (e) { return entryPage(errText(e)); }
+    if (g && g.set && !g.pass_ok) { keepPass(null); return entryPage(); }
+    start();
+  }
 
   async function start() {
     const { data: { session } } = await sb.auth.getSession();
@@ -130,8 +175,8 @@
     const { data: aal } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
     if (aal && aal.nextLevel === 'aal2' && aal.currentLevel !== 'aal2') { if (await mfaPage()) return; }
     try { me = await rpc('admin_hub_me'); }
-    catch (e) { return signInPage(errText(e)); }
-    if (!me) { await sb.auth.signOut(); return signInPage('This account isn’t a Primegram admin or minor admin, so it can’t use the admin app.'); }
+    catch (e) { if (/entry code/i.test(errText(e))) return; return signInPage(errText(e)); }
+    if (!me) { refused = 'This account isn’t a Primegram admin or minor admin, so it can’t use the admin app.'; await sb.auth.signOut(); return signInPage(refused); }
     shell();
   }
 
@@ -142,6 +187,7 @@
       { id: 'people', label: 'People', show: () => true, view: viewPeople },
       { id: 'aimod', label: 'Aurora AI checks', show: () => true, view: viewAiMod, count: o => o.ai_mod && (Number(o.ai_mod.waiting || 0) + Number(o.ai_mod.appeals || 0) + Number(o.ai_mod.urgent || 0)) },
       { id: 'activity', label: 'Admin activity', show: () => true, view: viewActivity },
+      { id: 'entrycode', label: 'Entry code', show: main, view: viewEntryCode, count: () => (me && !me.entry_code_set ? 1 : 0) },
     ] },
     { group: 'Primegram X', items: [
       { id: 'content', label: 'Posts and reels', show: () => true, view: viewContent },
@@ -207,11 +253,40 @@
   const page = (el, title, lead, ...body) => el.replaceChildren(h('h1', {}, title), lead ? h('p', { class: 'lead' }, lead) : null, ...body);
   const tiles = (pairs) => h('div', { class: 'tiles' }, pairs.filter(Boolean).map(([label, value]) => h('div', { class: 'tile' }, h('b', {}, value), h('span', {}, label))));
 
+  // ---------- Entry code (main admin only; the server refuses anyone else) ----------
+  async function viewEntryCode(el) {
+    const a = h('input', { type: 'password', placeholder: 'New entry code', autocomplete: 'new-password', maxlength: '64', 'aria-label': 'New entry code' });
+    const b = h('input', { type: 'password', placeholder: 'Type it again', autocomplete: 'new-password', maxlength: '64', 'aria-label': 'Type the new entry code again' });
+    const msg = h('p', { class: 'msg', role: 'status' });
+    const save = h('button', { class: 'primary', type: 'submit' }, me.entry_code_set ? 'Change entry code' : 'Set entry code');
+    page(el, 'Entry code', me.entry_code_set
+      ? 'Everyone is asked for this code before they can sign in. Changing it sends everyone else back to the entry screen.'
+      : 'No entry code is set yet, so the entry screen is skipped. Set one to turn it on.',
+      h('div', { class: 'card' }, h('form', { class: 'list', onsubmit: async (e) => {
+        e.preventDefault();
+        if (a.value.trim().length < 4) { msg.className = 'msg bad'; msg.textContent = 'Use at least 4 characters. Longer codes are much harder to guess.'; return; }
+        if (a.value !== b.value) { msg.className = 'msg bad'; msg.textContent = 'The two codes don’t match.'; return; }
+        save.disabled = true;
+        try {
+          const r = await rpc('admin_hub_gate_set', { _code: a.value.trim() });
+          if (r && r.pass) keepPass(r);
+          me.entry_code_set = true; a.value = b.value = '';
+          msg.className = 'msg good'; msg.textContent = 'Saved. Share the code only with your admins, never in a chat.';
+          drawNav();
+        } catch (err) { msg.className = 'msg bad'; msg.textContent = errText(err); }
+        finally { save.disabled = false; }
+      } }, a, b, h('div', { class: 'line' }, save), msg,
+        h('p', { class: 'note' }, 'The code is stored only in a scrambled form that can’t be read back. Five wrong tries from one place, or thirty in all, pause tries for 15 minutes. The entry code adds to the sign-in: admins still sign in with their own account.'))));
+  }
+
   // ---------- Overview ----------
   async function viewOverview(el) {
     const o = overview = Object.assign(await rpc('admin_hub_overview'), overview && overview.ai_mod ? { ai_mod: overview.ai_mod } : {}); drawNav();
     const p = o.primegram;
     const parts = [
+      main() && !me.entry_code_set ? h('div', { class: 'card' }, h('h2', {}, 'Set the entry code'),
+        h('p', { class: 'note' }, 'Anyone who opens Aurora Admin will be asked for this code before they can sign in. Only you can set or change it.'),
+        h('div', { class: 'line' }, h('a', { href: '#/entrycode' }, 'Set it now'))) : null,
       h('div', { class: 'card' }, h('h2', {}, 'Primegram X'), tiles([
         ['People', num(p.people)], ['New today', num(p.new_24h)], ['Posts today', num(p.posts_24h)], ['Reels today', num(p.reels_24h)],
         ['Banned now', num(p.banned)], ['Open reports', num(p.open_reports)], ['Open appeals', num(p.open_appeals)], ['Minor admins', num(p.minor_admins)],
@@ -768,6 +843,12 @@
   }
 
   // ---------- go ----------
-  sb.auth.onAuthStateChange((event) => { if (event === 'SIGNED_OUT') { me = null; signInPage(); } });
-  takeHandoff().finally(start);
+  let refused = '';
+  sb.auth.onAuthStateChange((event) => {
+    if (event !== 'SIGNED_OUT') return;
+    me = null;
+    if (refused) { refused = ''; return; } // the page already says why
+    keepPass(null); setTimeout(boot, 0);
+  });
+  takeHandoff().finally(boot);
 })();
