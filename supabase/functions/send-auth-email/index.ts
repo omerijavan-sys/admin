@@ -13,7 +13,7 @@ const BY_HOST: Record<string, string> = {
   veripulse: 'VeriPulse', auroradare: 'Aurora Dare', auroradrive: 'Aurora Drive',
   auroravault: 'Aurora Vault', aurafighters: 'Aura Fighters', auroramotion: 'Aurora Motion',
   aurorastudio: 'Aurora Studio', aurorascholar: 'Aurora Scholar', aurorasentinel: 'Aurora Sentinel',
-  primegramelite: 'Primegram Elite',
+  primegramelite: 'Primegram Elite', primegramx: 'Primegram',
 };
 const BY_PATH: Record<string, string> = {
   ai: 'Aurora AI', primepay: 'Prime Pay', market: 'Aurora Market', events: 'Aurora Events',
