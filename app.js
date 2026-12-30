@@ -203,6 +203,7 @@
       { id: 'xora', label: 'XORA', show: full, view: viewXora, count: o => o.xora.open_reports },
       { id: 'ai', label: 'Aurora AI', show: full, view: viewAI },
       { id: 'store', label: 'Prime Store', show: full, view: viewStore, count: o => o.store && (o.store.pending_apps + o.store.pending_developers) },
+      { id: 'auralis', label: 'Auralis', show: full, view: viewAuralis, count: o => o.auralis && (Number(o.auralis.requests) + Number(o.auralis.songs)) },
       { id: 'events', label: 'Aurora Events', show: full, view: viewEvents, count: o => o.events && o.events.pending },
       { id: 'more', label: 'Other apps', show: () => true, view: viewMore },
     ] },
@@ -219,8 +220,10 @@
     draw();
     rpc('admin_hub_overview').then(o => { overview = Object.assign(o, overview && overview.ai_mod ? { ai_mod: overview.ai_mod } : {}); drawNav(); }).catch(() => {});
     refreshAiCount();
-    if (full()) refreshEventsCount();
+    if (full()) { refreshEventsCount(); refreshAuralisCount(); }
   }
+  // Artists and songs waiting on Auralis.
+  const refreshAuralisCount = () => rpc('admin_hub_auralis_counts').then(c => { overview = Object.assign(overview || {}, { auralis: c }); drawNav(); }).catch(() => {});
   // Organisers waiting for a check on Aurora Events.
   const refreshEventsCount = () => rpc('ev_admin_organizer_counts').then(c => { overview = Object.assign(overview || {}, { events: c }); drawNav(); }).catch(() => {});
   // The Aurora AI checks count lives beside the overview numbers, so the menu shows what waits for a person.
@@ -234,7 +237,9 @@
       if (!items.length) continue;
       kids.push(h('div', { class: 'group' }, g.group));
       for (const i of items) {
-        const c = overview && i.count ? Number(i.count(overview) || 0) : 0;
+        let c = 0;
+        // counts arrive one by one; a number that isn't in yet is simply not shown
+        try { c = overview && i.count ? Number(i.count(overview) || 0) : 0; } catch { c = 0; }
         kids.push(h('a', { href: '#/' + i.id, class: here === i.id ? 'on' : '' }, i.label, c > 0 ? h('span', { class: 'count' }, String(c)) : null));
       }
     }
@@ -825,6 +830,88 @@
     drawTabs();
     page(el, 'Aurora Events organisers', 'Only approved organisers and Primegram admins can sell tickets on Aurora Events. Blue-tick accounts are approved as soon as they apply. Check the link and the phone before you approve, because organisers receive ticket money.',
       tiles([['Waiting', num(counts.pending)], ['Approved', num(counts.approved)], ['Turned down', num(counts.rejected)], ['Suspended', num(counts.suspended)]]),
+      h('div', { class: 'card' }, tabs, list));
+    load();
+  }
+
+  // ---------- Auralis: artist verification, song review, bans ----------
+  let auralisTab = 'requests';
+  async function viewAuralis(el) {
+    const counts = await rpc('admin_hub_auralis_counts');
+    overview = Object.assign(overview || {}, { auralis: counts }); drawNav();
+    const list = h('div', { class: 'list' });
+    const tabs = h('div', { class: 'bar' });
+    const search = h('input', { type: 'search', placeholder: 'Search artist or song', 'aria-label': 'Search artist or song', onchange: () => load() });
+    const TABS = [['requests', `Verification (${num(counts.requests)})`], ['pending', `Songs to check (${num(counts.songs)})`], ['all', 'Artists'], ['verified', 'Verified'], ['suspended', 'Suspended'], ['live', 'Live songs'], ['hidden', 'Hidden songs']];
+    const songTab = () => ['pending', 'live', 'hidden'].includes(auralisTab);
+    const drawTabs = () => tabs.replaceChildren(...TABS.map(([k, l]) => h('button', { class: auralisTab === k ? 'good' : '', onclick: () => { auralisTab = k; drawTabs(); load(); } }, l)), search);
+    // Returns the typed reason, or null when the admin backs out or gives none.
+    const reason = q => { const r = window.prompt(q, ''); if (r == null) return null; if (r.trim().length < 3) { toast('Give a reason.', true); return null; } return r.trim(); };
+    const done = x => { if (x) draw(); };
+    const verify = (a, on, btn) => {
+      let note = null;
+      if (on) { if (!ask(`Give ${a.stage_name} the blue tick? Their new songs will go live without review.`)) return; }
+      else { note = reason(a.verified ? `Why are you removing ${a.stage_name}'s blue tick?` : `Why are you turning down ${a.stage_name}? They see this.`); if (!note) return; }
+      act(btn, () => rpc('admin_hub_auralis_verify', { _user: a.user_id, _verified: on, _note: note }), on ? 'Verified.' : 'Done.').then(done);
+    };
+    const suspend = (a, on, btn) => {
+      let why = null;
+      if (on) { why = reason(`Why are you banning ${a.stage_name} from Auralis? Their songs are hidden and they see this reason.`); if (!why) return; }
+      else if (!ask(`Lift the ban on ${a.stage_name}? Their hidden songs go back to review.`)) return;
+      act(btn, () => rpc('admin_hub_auralis_suspend', { _user: a.user_id, _on: on, _reason: why }), on ? 'Banned from Auralis.' : 'Ban lifted.').then(done);
+    };
+    const banAll = (a, btn) => {
+      const why = reason(`Ban ${a.stage_name} from all of Primegram, not only Auralis? Type the reason.`); if (!why) return;
+      act(btn, async () => {
+        await rpc('admin_hub_ban', { _user: a.user_id, _reason: why, _days: null });
+        await rpc('admin_hub_auralis_suspend', { _user: a.user_id, _on: true, _reason: why });
+      }, 'Banned everywhere.').then(done);
+    };
+    const setSong = (t, to, btn) => {
+      let note = null;
+      if (to !== 'live') { note = reason(`Why are you ${to === 'rejected' ? 'turning down' : to === 'hidden' ? 'hiding' : 'removing'} "${t.title}"? The artist sees this.`); if (!note) return; }
+      else if (!ask(`Put "${t.title}" live for everyone?`)) return;
+      act(btn, () => rpc('admin_hub_auralis_song', { _track: t.id, _status: to, _note: note }), 'Saved.').then(done);
+    };
+    const links = text => h('div', { class: 'sub' }, String(text || '').split(/(\s+)/).map(w => /^https:\/\/\S+$/.test(w) ? h('a', { href: w, target: '_blank', rel: 'noopener noreferrer nofollow' }, w) : w));
+    const artistRow = a => h('div', { class: 'row' }, avatar(a.avatar_url, a.stage_name),
+      h('div', { class: 'grow' },
+        h('div', { class: 'title' }, a.stage_name, a.verified ? h('span', { class: 'tag blue' }, 'blue tick') : null, a.suspended_reason ? h('span', { class: 'tag bad' }, 'banned') : null, a.request_status === 'pending' ? h('span', { class: 'tag warn' }, 'wants a tick') : null),
+        h('div', { class: 'sub' }, [a.username ? '@' + a.username : null, a.location, `${num(a.songs)} songs`].filter(Boolean).join(' · ')),
+        a.legal_name ? h('div', { class: 'sub' }, [a.legal_name, a.phone, 'sent ' + when(a.submitted_at)].filter(Boolean).join(' · ')) : null,
+        a.about ? h('div', { class: 'sub' }, a.about) : null,
+        a.links ? links(a.links) : null,
+        a.suspended_reason ? h('div', { class: 'sub' }, 'Ban reason: ' + a.suspended_reason) : null),
+      h('div', { class: 'acts' },
+        !a.verified && !a.suspended_reason ? h('button', { class: 'good', onclick: e => verify(a, true, e.target) }, 'Verify') : null,
+        a.request_status === 'pending' ? h('button', { class: 'danger', onclick: e => verify(a, false, e.target) }, 'Turn down') : null,
+        a.verified ? h('button', { class: 'danger', onclick: e => verify(a, false, e.target) }, 'Remove tick') : null,
+        a.suspended_reason ? h('button', { class: 'good', onclick: e => suspend(a, false, e.target) }, 'Lift ban') : h('button', { class: 'danger', onclick: e => suspend(a, true, e.target) }, 'Ban from Auralis'),
+        h('button', { class: 'danger', onclick: e => banAll(a, e.target) }, 'Ban everywhere')));
+    const songRow = t => h('div', { class: 'row' },
+      safeImg(t.cover_url) ? h('img', { class: 'thumb', src: t.cover_url, alt: '', loading: 'lazy' }) : h('span', { class: 'thumb' }),
+      h('div', { class: 'grow' },
+        h('div', { class: 'title' }, t.title, t.verified ? h('span', { class: 'tag blue' }, 'verified artist') : null),
+        h('div', { class: 'sub' }, [t.stage_name, t.username ? '@' + t.username : null, t.genre, `${num(t.play_count)} plays`, when(t.created_at)].filter(Boolean).join(' · ')),
+        safeImg(t.audio_url) ? h('audio', { controls: true, preload: 'none', src: t.audio_url }) : null,
+        t.review_note ? h('div', { class: 'sub' }, 'Note: ' + t.review_note) : null),
+      h('div', { class: 'acts' },
+        t.status !== 'live' ? h('button', { class: 'good', onclick: e => setSong(t, 'live', e.target) }, t.status === 'pending' ? 'Approve' : 'Restore') : null,
+        t.status === 'pending' ? h('button', { class: 'danger', onclick: e => setSong(t, 'rejected', e.target) }, 'Turn down') : null,
+        t.status === 'live' ? h('button', { class: 'danger', onclick: e => setSong(t, 'hidden', e.target) }, 'Hide') : null,
+        h('button', { class: 'danger', onclick: e => setSong(t, 'removed', e.target) }, 'Delete')));
+    const load = async () => {
+      const tab = auralisTab;
+      list.replaceChildren(loading());
+      try {
+        const rows = songTab() ? await rpc('admin_hub_auralis_songs', { _status: tab, _q: search.value }) : await rpc('admin_hub_auralis_artists', { _filter: tab, _q: search.value });
+        if (tab !== auralisTab) return;
+        list.replaceChildren(...(rows.length ? rows.map(songTab() ? songRow : artistRow) : [h('p', { class: 'empty' }, 'Nothing here.')]));
+      } catch (e) { list.replaceChildren(failed(e, load)); }
+    };
+    drawTabs();
+    page(el, 'Auralis', 'Check artists before they get the blue tick, and check songs from unverified artists before they go live.',
+      tiles([['Artists', num(counts.artists)], ['Verified', num(counts.verified)], ['Banned', num(counts.suspended)]]),
       h('div', { class: 'card' }, tabs, list));
     load();
   }

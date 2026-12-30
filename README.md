@@ -20,6 +20,7 @@ The check is `admin_hub_me()` on the server, not this page.
 | Add or remove minor admins | yes | no | no |
 | XORA, Aurora AI plans and credits, Prime Store reviews | yes | yes | no |
 | Aurora Events organisers: approve, turn down, suspend | yes | yes | no |
+| Auralis: artist verification, song review, Auralis bans | yes | yes | no |
 | PIXEL | by PIXEL team role (owner, admin, moderator) | | |
 
 ## Entry code
