@@ -22,12 +22,19 @@ const BY_PATH: Record<string, string> = {
   blocktown: 'Blocktown', admin: 'Aurora Admin',
 };
 
+// Apps that return through a helper page on the main site: /ai/<key>-auth
+const BY_BRIDGE: Record<string, string> = {
+  auralis: 'Auralis', events: 'Aurora Events', lyric: 'Aura Lyric Studio', pay: 'Prime Pay', pixel: 'PIXEL', xora: 'XORA',
+};
+
 export function appName(redirectTo: string): string {
   try {
     const url = new URL(redirectTo);
     const host = url.hostname.replace(/^www\./, '');
     const first = url.pathname.split('/')[1] ?? '';
     if (host === 'primegramx.co.ke' || host === 'primegram-extreme.vercel.app') return 'Primegram';
+    const bridge = url.pathname.match(/^\/ai\/([a-z]+)-auth(\/|$)/)?.[1];
+    if (bridge && BY_BRIDGE[bridge]) return BY_BRIDGE[bridge];
     if (host === 'auroraprime.co.ke' || host === 'aurora-empire.vercel.app') return BY_PATH[first] ?? 'Aurora Empire';
     if (host.endsWith('.auroraprime.co.ke')) return BY_HOST[host.split('.')[0]] ?? 'Aurora Empire';
   } catch { /* a missing or app-scheme address falls through */ }
