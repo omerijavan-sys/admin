@@ -72,3 +72,5 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;p
 .line{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 
 .row audio{width:100%;max-width:340px;height:34px;margin-top:6px;display:block}
+
+a.dl{display:inline-flex;align-items:center;gap:8px;text-decoration:none;font-weight:700;border-radius:12px;padding:10px 14px;background:rgba(52,211,153,.18);color:#bbf7d0}

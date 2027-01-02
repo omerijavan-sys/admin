@@ -204,6 +204,7 @@
       { id: 'ai', label: 'Aurora AI', show: full, view: viewAI },
       { id: 'store', label: 'Prime Store', show: full, view: viewStore, count: o => o.store && (o.store.pending_apps + o.store.pending_developers) },
       { id: 'auralis', label: 'Auralis', show: full, view: viewAuralis, count: o => o.auralis && (Number(o.auralis.requests) + Number(o.auralis.songs)) },
+      { id: 'playsafe', label: 'PlaySafe', show: full, view: viewPlaySafe },
       { id: 'events', label: 'Aurora Events', show: full, view: viewEvents, count: o => o.events && o.events.pending },
       { id: 'more', label: 'Other apps', show: () => true, view: viewMore },
     ] },
@@ -914,6 +915,41 @@
       tiles([['Artists', num(counts.artists)], ['Verified', num(counts.verified)], ['Banned', num(counts.suspended)]]),
       h('div', { class: 'card' }, tabs, list));
     load();
+  }
+
+  // ---------- PlaySafe: Google Play copies of the apps ----------
+  // Each file link follows the app's newest release, so a new build shows up here by itself.
+  const downloadIcon = () => {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    for (const [k, v] of [['viewBox', '0 0 24 24'], ['width', '18'], ['height', '18'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '2.2'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true']]) svg.setAttribute(k, v);
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', 'M12 3v12m-5-5 5 5 5-5M5 21h14');
+    svg.append(path);
+    return svg;
+  };
+  const PLAY_BASE = 'https://github.com/omerijavan-sys/liquid-dream-social/releases/latest/download/';
+  const PLAY_APPS = [{
+    name: 'Primegram X', id: 'com.primegram.app',
+    about: 'Targets Android 16. No Paystack or M-Pesa purchases, random video chat, APK downloads, accessibility, draw-over-apps, contacts, call or gallery permissions.',
+    files: [['AAB (upload this to Play)', 'primegram-play.aab'], ['APK (to test on a phone)', 'primegram-play.apk']],
+  }];
+  const PLAY_TODO = [
+    'Make a Google Play developer account (you must be 18 or older). A new personal account needs 12 testers opted in for 14 days before it can publish.',
+    'Target audience: 18 and over only.',
+    'Privacy policy: https://primegramx.co.ke/privacy',
+    'Account deletion link: https://primegramx.co.ke/delete-account',
+    'Child safety standards: https://primegramx.co.ke/child-safety. Check that support@primegramx.co.ke receives mail, and that child abuse reports really are passed to the authorities.',
+    'Fill in Data safety and the content rating, and give Google a test account that can sign in.',
+    'After the first upload, add the SHA-1 of Play’s app signing key to the Google sign-in Android client, and its SHA-256 to the site’s app links.',
+  ];
+  async function viewPlaySafe(el) {
+    page(el, 'PlaySafe', 'Copies of your apps built for Google Play’s rules. Google decides on approval; these have not been reviewed by Google yet.',
+      h('div', { class: 'list' }, PLAY_APPS.map(a => h('div', { class: 'card' },
+        h('h2', {}, a.name), h('p', { class: 'note' }, a.id), h('p', {}, a.about),
+        h('div', { class: 'bar' }, a.files.map(([label, file]) => h('a', { class: 'dl', href: PLAY_BASE + file, rel: 'noopener noreferrer' }, downloadIcon(), label)))))),
+      h('div', { class: 'card' }, h('h2', {}, 'Before you submit Primegram X'), h('ol', {}, PLAY_TODO.map(t => h('li', {}, t)))),
+      h('div', { class: 'card' }, h('h2', {}, 'Other Prime Store apps'), h('p', {}, 'No Play copy yet. Each one needs its own check first. Prime Store itself can’t go on Google Play, because Play does not allow an app that installs other apps from outside Play.')));
   }
 
   // ---------- Everything else ----------

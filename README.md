@@ -43,6 +43,9 @@ unsure ones stay up and wait on the "Aurora AI checks" page, and if the AI can't
 always comes down, is never shown here, and only full admins can act on it. Three removals an admin confirms within 90 days suspend
 the account for 7 days. Database side: `supabase/migrations/20261225120000_aurora_ai_moderation.sql`.
 
+## PlaySafe
+Download links for the Google Play copies of the apps (AAB and APK), served from each app repo's newest GitHub release. Add an app to `PLAY_APPS` in `app.js` once its Play build exists.
+
 ## Files
 - `index.html`, `app.js`, `styles.css`: the whole app, no build step.
 - `vendor/supabase.js`: supabase-js 2.121.0 (MIT, see `vendor/supabase-LICENSE`).
