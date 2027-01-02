@@ -928,12 +928,24 @@
     svg.append(path);
     return svg;
   };
-  const PLAY_BASE = 'https://github.com/omerijavan-sys/liquid-dream-social/releases/latest/download/';
+  const PRIMEGRAM_PLAY = 'https://github.com/omerijavan-sys/liquid-dream-social/releases/latest/download/';
+  const PIXEL_PLAY = 'https://github.com/omerijavan-sys/PIXEL/releases/download/pixel-play-latest/';
   const PLAY_APPS = [{
-    name: 'Primegram X', id: 'com.primegram.app',
+    name: 'Primegram X', id: 'com.primegram.app', base: PRIMEGRAM_PLAY,
     about: 'Targets Android 16. No Paystack or M-Pesa purchases, random video chat, APK downloads, accessibility, draw-over-apps, contacts, call or gallery permissions.',
     files: [['AAB (upload this to Play)', 'primegram-play.aab'], ['APK (to test on a phone)', 'primegram-play.apk']],
+  }, {
+    name: 'PIXEL', id: 'com.pixel.social', base: PIXEL_PLAY,
+    about: 'Targets Android 16. No paid plans, tips or fundraisers, no “Hey Aurora”, Deezer or Spotify song lists, gallery or precise-location permissions. Music is Audius and PIXEL artists.',
+    files: [['AAB (upload this to Play)', 'PIXEL-play.aab'], ['APK (to test on a phone)', 'PIXEL-play.apk']],
   }];
+  const PIXEL_TODO = [
+    'Privacy policy: https://pixel.auroraprime.co.ke/privacy',
+    'Account deletion link: https://pixel.auroraprime.co.ke/delete-account',
+    'Child safety standards: https://pixel.auroraprime.co.ke/community-rules',
+    'Target audience: PIXEL’s terms allow ages 13 and over. Including under-18s brings Google’s extra family rules; decide before you fill this in.',
+    'Fill in Data safety and the content rating, and give Google a test account. Do the same sign-in fingerprint step as for Primegram X.',
+  ];
   const PLAY_TODO = [
     'Make a Google Play developer account (you must be 18 or older). A new personal account needs 12 testers opted in for 14 days before it can publish.',
     'Target audience: 18 and over only.',
@@ -947,8 +959,9 @@
     page(el, 'PlaySafe', 'Copies of your apps built for Google Play’s rules. Google decides on approval; these have not been reviewed by Google yet.',
       h('div', { class: 'list' }, PLAY_APPS.map(a => h('div', { class: 'card' },
         h('h2', {}, a.name), h('p', { class: 'note' }, a.id), h('p', {}, a.about),
-        h('div', { class: 'bar' }, a.files.map(([label, file]) => h('a', { class: 'dl', href: PLAY_BASE + file, rel: 'noopener noreferrer' }, downloadIcon(), label)))))),
+        h('div', { class: 'bar' }, a.files.map(([label, file]) => h('a', { class: 'dl', href: a.base + file, rel: 'noopener noreferrer' }, downloadIcon(), label)))))),
       h('div', { class: 'card' }, h('h2', {}, 'Before you submit Primegram X'), h('ol', {}, PLAY_TODO.map(t => h('li', {}, t)))),
+      h('div', { class: 'card' }, h('h2', {}, 'Before you submit PIXEL'), h('p', {}, 'The developer account step above covers this app too.'), h('ol', {}, PIXEL_TODO.map(t => h('li', {}, t)))),
       h('div', { class: 'card' }, h('h2', {}, 'Other Prime Store apps'), h('p', {}, 'No Play copy yet. Each one needs its own check first. Prime Store itself can’t go on Google Play, because Play does not allow an app that installs other apps from outside Play.')));
   }
 
